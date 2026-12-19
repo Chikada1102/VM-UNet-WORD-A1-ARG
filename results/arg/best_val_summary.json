@@ -1,0 +1,8 @@
+{
+  "split": "val",
+  "num_cases": 20,
+  "num_organs": 16,
+  "mean_dice": 0.8557809162259534,
+  "mean_hd95_mm": 12.077850762464532,
+  "epoch": 290
+}

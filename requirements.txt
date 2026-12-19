@@ -1,0 +1,8 @@
+# Python 3.8.20. Install PyTorch and matching CUDA extensions separately.
+numpy==1.24.4
+scipy==1.10.1
+h5py==3.11.0
+SimpleITK==2.2.1
+MedPy==0.5.2
+einops==0.8.1
+timm==0.4.12

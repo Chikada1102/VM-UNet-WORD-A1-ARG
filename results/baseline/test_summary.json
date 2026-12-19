@@ -1,0 +1,7 @@
+{
+  "split": "test",
+  "num_cases": 30,
+  "num_organs": 16,
+  "mean_dice": 0.8634206236122256,
+  "mean_hd95_mm": 7.907390022137409
+}
