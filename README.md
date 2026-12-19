@@ -1,6 +1,6 @@
 # VM-UNet · WORD A1 + ARG
 
-本仓库保存 WORD 腹部多器官分割实验中 A1 + ARG 的训练代码与聚合结果。A1 表示采用 WORD 训练策略的 VM-UNet，ARG 为编码器中的解剖关系模块。两组均从 VMamba Small 预训练权重独立训练，随机种子为 42。
+本仓库保存 WORD 腹部多器官分割实验中 A1 + ARG 的训练代码、逐病例指标与关系审计。A1 表示采用 WORD 训练策略的 VM-UNet，ARG 为编码器中的解剖关系模块。两组均从 VMamba Small 预训练权重独立训练，随机种子为 42。
 
 ## 测试结果
 
@@ -15,6 +15,39 @@
 - [测试汇总](results/arg/test_summary.json)和[逐器官结果](results/arg/test_metrics_per_organ.csv)中的 Dice 为 0 至 1 的比例。若预测或标注为空，本实验按 Dice 0、HD95 50 mm 计分。
 - [训练曲线数据](results/arg/history.csv)由训练日志提取，每 10 轮验证一次。[最佳验证结果](results/arg/best_val_summary.json)来自第 290 轮，名称以 val_ 开头的指标来自第 300 轮。
 - [训练配置](results/arg/config_word_boundary.json)已将机器路径替换为相对路径。[梯度检查](results/arg/module_audit_word.csv)记录前 3 次更新。
+
+## 逐病例结果
+
+[30 例配对比较](results/test_case_comparison.csv)中，每例对 16 个器官取算术平均。Dice 使用 0 至 1 的比例，差值为 ARG 减 A1，Dice 差值以百分点表示，HD95 差值以毫米表示。ARG 有 12 例 Dice 提高、15 例 HD95 降低，两项分别计数。
+
+| 明细 | 轮次 | 病例 × 器官 |
+| --- | ---: | ---: |
+| [A1 测试](results/baseline/test_metrics_per_case.csv) | 280 | 30 × 16 |
+| [A1 + ARG 测试](results/arg/test_metrics_per_case.csv) | 290 | 30 × 16 |
+| [A1 + ARG 验证](results/arg/val_metrics_per_case.csv) | 300 | 20 × 16 |
+
+两组测试使用相同的随机替代编号 T01–T30。验证集另编为 V01–V20。未公开编号映射。原训练保留的验证明细对应最后一轮，不能用它复算第 290 轮的最佳分数。
+
+## 训练后期的 ARG 关系审计
+
+原训练只在最初 3 次更新记录了梯度，后期未保存逐轮关系矩阵和梯度。下表为训练结束后分别加载两份权重，以评估模式在同一批 20 例验证病例上执行的回放（validation_replay）。每轮覆盖 4,103 张切片，重算的验证 Dice 均与历史汇总一致。
+
+| 轮次 | 权重 | 验证 Dice (%) | 写门均值 | 读门均值 | ΔB 相对幅度 | ΔC 相对幅度 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 290 | best.pt | 85.57809 | 0.033170 | 0.001465 | 1.1349% | 0.1331% |
+| 300 | last.pt | 85.57715 | 0.033191 | 0.001461 | 1.1344% | 0.1330% |
+
+- [审计汇总](results/arg/replay/arg_epoch.csv)中的门控和反馈指标按切片等权平均。delta_b_ratio 和 delta_c_ratio 是各切片反馈项与对应扫描参数的均方根之比，表中换算成百分数。
+- [有向关系矩阵](results/arg/replay/arg_relations.csv)每轮 16 × 16 行，含对角线。mean_weight 表示 query 器官从 key 器官聚合信息的平均权重。relation_offdiag 为每个 query 分给其他器官的权重之和再取平均。归一化分母含稳定项。
+- 两个时间点的平均反馈幅度接近。这些快照无法还原训练批次中的梯度、增强样本或中间轮次的变化，也不能单独解释测试分数的差异。
+
+运行 `python verify_results.py` 可用 Python 标准库核对病例明细、配对差值、验证 Dice 和关系矩阵。持有对应数据和可信权重时，可用以下命令回放，输出目录需为新目录。
+
+```bash
+python relation_audit.py --weights runs/arg --output runs/replay
+```
+
+本次新增的 [审计脚本](relation_audit.py)也支持训练时记录。现在运行 `bash run_arg.sh train` 会启用 `--audit-relations`，每轮在训练输出目录追加 arg_epoch.csv 和 arg_relations.csv，来源标为 train。训练统计只覆盖该轮采样的训练切片，和完整验证集回放分开保存。
 
 ## 相对 VM-UNet 的修改
 
@@ -53,7 +86,7 @@ python train_word_vm_adapt.py --mode train --amp --seed 42 --epochs 300 --steps-
 python train_word_vm_adapt.py --mode test --checkpoint runs/a1/best.pt --output runs/a1
 ```
 
-仓库不包含原始 CT、标签、逐病例记录或预测体数据。初始权重及本次训练权重的 SHA-256 分别见 [pretrained.sha256](pretrained.sha256) 和 [weights.sha256](results/arg/weights.sha256)。
+仓库不包含原始 CT、标签、原始病例编号、预测体数据或模型权重。初始权重及本次训练权重的 SHA-256 分别见 [pretrained.sha256](pretrained.sha256) 和 [weights.sha256](results/arg/weights.sha256)。
 
 ## 来源
 

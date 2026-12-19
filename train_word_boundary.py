@@ -337,7 +337,11 @@ def main():
     ap.add_argument("--amp", action="store_true")
     ap.add_argument("--no-augment", action="store_true")
     ap.add_argument("--save-predictions", action="store_true")
+    ap.add_argument("--audit-relations", action="store_true",
+                    help="Log slice-weighted ARG diagnostics and directed relations each epoch")
     args = ap.parse_args()
+    if args.audit_relations and (args.mode != "train" or args.variant == "baseline"):
+        ap.error("--audit-relations requires training with ARG")
 
     if not torch.cuda.is_available():
         raise RuntimeError("VM-UNet requires compatible NVIDIA CUDA")
@@ -432,11 +436,17 @@ def main():
                    "selection": "20 val cases, not test cases"})
     (out / "config_word_boundary.json").write_text(json.dumps(config, indent=2))
     modules, calls, handles = audit_groups(model, specs)
+    monitor = None
+    if args.audit_relations:
+        from relation_audit import RelationAudit
+        monitor = RelationAudit(model)
     updates = 0
     print(f"[TRAIN] {len(ds.all_slices)} train slices, {args.epochs} epochs, "
           f"{args.steps_per_epoch} optimizer steps/epoch, batch={args.batch_size}x{args.accum_steps}, "
           f"size={args.input_size}", flush=True)
     for epoch in range(start_epoch, args.epochs + 1):
+        if monitor is not None:
+            monitor.start()
         t0 = time.time()
         model.train()
         lr = cosine_warmup(epoch, args.epochs, args.warmup_epochs, args.lr, args.min_lr)
@@ -450,6 +460,8 @@ def main():
             gt = gt.to(device, non_blocking=True)
             with torch.cuda.amp.autocast(enabled=args.amp):
                 loss, parts = loss_with_modules(model, im, gt, specs)
+            if monitor is not None:
+                monitor.flush()
             if not torch.isfinite(loss).item():
                 raise FloatingPointError(f"Non-finite loss at epoch {epoch}, step {step}")
             for name, value in parts.items():
@@ -471,6 +483,9 @@ def main():
                 scaler.update()
                 optimizer.zero_grad(set_to_none=True)
                 if args.smoke_test and updates >= 3:
+                    if monitor is not None:
+                        monitor.stop()
+                        monitor.save(out, epoch, "smoke")
                     model.eval()
                     with torch.no_grad():
                         logits = model(im[:1])
@@ -485,6 +500,9 @@ def main():
               f"lr={lr:.7f} sec={time.time()-t0:.1f}", flush=True)
         if epoch_parts:
             print("[LOSSES] " + " ".join(f"{k}={v/len(loader):.5f}" for k, v in epoch_parts.items()), flush=True)
+        if monitor is not None:
+            monitor.stop()
+            monitor.save(out, epoch, "train")
         if epoch % args.val_interval == 0 or epoch == args.epochs:
             stats = evaluate(model, manifest["splits"]["val"], args.input_size,
                              args.eval_batch, device, out, "val", False)
